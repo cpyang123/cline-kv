@@ -186,6 +186,19 @@ const PATH_KEYS = [
 ];
 const PATCH_HEADER = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm;
 const UNIFIED_DIFF_HEADER = /^\+\+\+ (?:b\/)?(.+)$/gm;
+/** Keys holding a patch body; `input` is apply_patch's (see ApplyPatchInputSchema). */
+const PATCH_KEYS = ["patch", "diff", "input"];
+
+function collectPathsFromPatch(patch: string, files: Set<string>): void {
+	for (const pattern of [PATCH_HEADER, UNIFIED_DIFF_HEADER]) {
+		for (const match of patch.matchAll(pattern)) {
+			const file = match[1]?.trim();
+			if (file && file !== "/dev/null") {
+				files.add(file);
+			}
+		}
+	}
+}
 
 function collectPathsFromRecord(
 	record: Record<string, unknown>,
@@ -197,21 +210,10 @@ function collectPathsFromRecord(
 			files.add(value.trim());
 		}
 	}
-	for (const key of ["patch", "diff"]) {
+	for (const key of PATCH_KEYS) {
 		const value = record[key];
-		if (typeof value !== "string") {
-			continue;
-		}
-		for (const pattern of [PATCH_HEADER, UNIFIED_DIFF_HEADER]) {
-			pattern.lastIndex = 0;
-			let match: RegExpExecArray | null = pattern.exec(value);
-			while (match) {
-				const file = match[1]?.trim();
-				if (file && file !== "/dev/null") {
-					files.add(file);
-				}
-				match = pattern.exec(value);
-			}
+		if (typeof value === "string") {
+			collectPathsFromPatch(value, files);
 		}
 	}
 	for (const key of ["edits", "files", "changes"]) {
@@ -239,14 +241,15 @@ export function collectChangedFiles(
 			continue;
 		}
 		for (const call of toolCallParts(message.content)) {
-			if (
-				!EDIT_TOOL_PATTERN.test(call.toolName) ||
-				!call.input ||
-				typeof call.input !== "object"
-			) {
+			if (!EDIT_TOOL_PATTERN.test(call.toolName)) {
 				continue;
 			}
-			collectPathsFromRecord(call.input as Record<string, unknown>, files);
+			// apply_patch also accepts the bare patch string as its input.
+			if (typeof call.input === "string") {
+				collectPathsFromPatch(call.input, files);
+			} else if (call.input && typeof call.input === "object") {
+				collectPathsFromRecord(call.input as Record<string, unknown>, files);
+			}
 		}
 	}
 	return [...files];
