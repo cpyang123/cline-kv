@@ -162,6 +162,29 @@ describe("collectChangedFiles", () => {
 			"src/auth.ts",
 		]);
 	});
+
+	it("reads paths off apply_patch's real input shapes: { input } and a bare string", () => {
+		const applyPatch = (toolCallId: string, input: unknown) =>
+			message("assistant", [
+				{ type: "tool-call", toolCallId, toolName: "apply_patch", input },
+			]);
+		expect(
+			collectChangedFiles([
+				applyPatch("p1", {
+					input:
+						"*** Begin Patch\n*** Update File: Sources/main.swift\n@@\n-a\n+b\n*** Add File: Sources/Camera.swift\n+x\n*** End Patch",
+				}),
+				applyPatch(
+					"p2",
+					"*** Begin Patch\n*** Delete File: Sources/Old.swift\n*** End Patch",
+				),
+			]),
+		).toEqual([
+			"Sources/main.swift",
+			"Sources/Camera.swift",
+			"Sources/Old.swift",
+		]);
+	});
 });
 
 describe("tool text helpers", () => {
